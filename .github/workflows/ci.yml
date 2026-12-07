@@ -1,0 +1,50 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: checker/requirements.txt
+
+      - name: Cache the OpenSysML parser binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.opensysml
+          key: opensysml-0.13.0-${{ runner.os }}
+
+      - name: Install
+        run: pip install -r checker/requirements.txt sysand
+
+      - name: Test models (expectations in the model)
+        run: python tests/run_tests.py
+
+      - name: The checker's own model passes its own rules
+        run: >
+          python checker/check_model_rules.py model
+          --rules library conventions
+          --format github --summary "$GITHUB_STEP_SUMMARY"
+          --fail-on warning
+
+      - name: The library builds as a Sysand package
+        working-directory: library
+        run: sysand build
+
+  action:
+    # Runs the published action against this repository's own model,
+    # the way a user's workflow would.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          model: model
+          rules: conventions
+          fail-on: warning
