@@ -11,6 +11,7 @@ Usage:
     python check_model_rules.py MODEL_PATH... --rules RULES_PATH...
         [--exclude GLOB]... [--format text|github] [--summary FILE]
         [--json FILE] [--fail-on error|warning|info|never]
+        [--annotate-only LIST_FILE]
 
 MODEL_PATH and RULES_PATH are .sysml files or folders (searched recursively).
 Rule files are parsed with the model but not checked themselves.
@@ -438,6 +439,67 @@ class Checker:
                 if not any(p.values for p in props):
                     self.add(rule, f.id, fill(rule, name=f.get("declaredName")))
 
+    # Ports and connections ---------------------------------------------------
+
+    CONNECTORS = ("BindingConnectorAsUsage", "ConnectionUsage", "InterfaceUsage",
+                  "FlowUsage", "SuccessionFlowUsage", "AllocationUsage")
+
+    def _connector_ends(self):
+        """For each owner: the ends of the connectors it owns, as feature chains.
+
+        `bind p = inner.q` gives [[owner::p], [owner::inner, Def::q]]. Names are
+        unquoted so they compare with element ids.
+        """
+        if hasattr(self, "_ends"):
+            return self._ends
+        unquote = lambda s: str(s).replace("'", "")
+
+        def values(element_id, prop):
+            return [v for p in self.model.element_properties(None, prop, id=element_id) for v in p.values]
+
+        ends = defaultdict(list)
+        for e in self.elements.values():
+            if e.type not in self.CONNECTORS:
+                continue
+            for feature in values(e.id, "relatedFeature"):
+                fid = getattr(feature, "id", None)
+                chain = values(fid, "chainingFeature") if fid else []
+                ends[unquote(e.get("owner"))].append([unquote(v) for v in (chain or [feature])])
+        self._ends = ends
+        return ends
+
+    def _owned(self, kind):
+        owned = defaultdict(list)
+        for e in self.elements.values():
+            if e.type == kind:
+                owned[(e.get("owner") or "").replace("'", "")].append(e)
+        return owned
+
+    def check_boundaryPortDelegation(self, rule):
+        ends, ports, parts = self._connector_ends(), self._owned("PortUsage"), self._owned("PartUsage")
+        for owner in self.candidates(rule):
+            oid = owner.id.replace("'", "")
+            if not parts.get(oid):
+                continue                      # a leaf has nothing to delegate to
+            used = {chain[0] for chain in ends.get(oid, [])}
+            for port in ports.get(oid, []):
+                if port.id.replace("'", "") not in used:
+                    self.add(rule, port.id, fill(rule, name=port.get("declaredName")))
+
+    def check_connectedPorts(self, rule):
+        ends, ports, parts = self._connector_ends(), self._owned("PortUsage"), self._owned("PartUsage")
+        for owner in self.candidates(rule):
+            oid = owner.id.replace("'", "")
+            chains = ends.get(oid, [])
+            for part in parts.get(oid, []):
+                pid = part.id.replace("'", "")
+                connected = {c[1].split("::")[-1] for c in chains if len(c) > 1 and c[0] == pid}
+                for port in ports.get((part.get("type") or "").replace("'", ""), []):
+                    name = port.get("declaredName")
+                    if name and name not in connected:
+                        self.add(rule, part.id,
+                                 fill(rule, name=f"{part.get('declaredName')}.{name}"))
+
     def check_semanticReview(self, rule):
         pass                          # listed in the summary for the reviewer
 
@@ -485,6 +547,19 @@ def report_text(findings):
     for f in findings:
         loc = f"{rel(f.location.path)}:{f.location.line}" if f.location else "<model>"
         print(f"{loc}: {f.severity}: [{f.rule.name}] {f.message}")
+
+
+def read_file_list(path):
+    """Paths listed one per line (e.g. the files changed in a pull request)."""
+    with open(path, encoding="utf-8") as fh:
+        return {os.path.normpath(line.strip()) for line in fh if line.strip()}
+
+
+def annotated(findings, only=None):
+    """The findings to annotate: all, or only those in the listed files."""
+    if only is None:
+        return list(findings)
+    return [f for f in findings if f.location and os.path.normpath(rel(f.location.path)) in only]
 
 
 def report_github(findings):
@@ -576,6 +651,10 @@ def main(argv=None):
     ap.add_argument("--summary", help="write a Markdown summary to this file")
     ap.add_argument("--json", help="write all findings as JSON to this file")
     ap.add_argument("--fail-on", choices=["error", "warning", "info", "never"], default="error")
+    ap.add_argument("--annotate-only", metavar="LIST_FILE",
+                    help="with --format github: annotate only findings in the files listed here "
+                         "(one path per line, e.g. the files changed in a pull request). "
+                         "The summary, the JSON and --fail-on still cover the whole model.")
     args = ap.parse_args(argv)
 
     rule_files = collect(args.rules, args.exclude)
@@ -591,7 +670,15 @@ def main(argv=None):
     active = [f for f in findings if not f.waived_by]
     waived = [f for f in findings if f.waived_by]
 
-    (report_github if args.format == "github" else report_text)(active)
+    if args.format == "github":
+        only = read_file_list(args.annotate_only) if args.annotate_only else None
+        shown = annotated(active, only)
+        report_github(shown)
+        if len(shown) < len(active):
+            print(f"{len(active) - len(shown)} findings in unchanged files: see the summary",
+                  file=sys.stderr)
+    else:
+        report_text(active)
     summary = summary_markdown(rules, active, waived, model_files)
     if args.summary:
         with open(args.summary, "a", encoding="utf-8") as fh:

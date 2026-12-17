@@ -31,13 +31,16 @@ independent, open-source implementation.
 
 ```yaml
 name: Model rules
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]      # your default branch
+  pull_request:
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: OWNER/sysml-model-rules@v0.1.0
+      - uses: GfSE/sysml-model-rules@v0.2.0
         with:
           model: path/to/model
           rules: path/to/your/rules
@@ -45,7 +48,16 @@ jobs:
           fail-on: never        # report only; raise to "error" once findings are cleaned up
 ```
 
-Findings appear as annotations at their lines and as a summary of the run.
+Findings appear as annotations at their lines and as a summary of the run
+(Actions → the run → Summary). In a pull request, only findings in the files
+the pull request changes become annotations, so everyone sees what they
+touched; set `annotate: all` to annotate everything. GitHub shows at most 10
+annotations per kind, the summary always lists every finding.
+
+Running on pushes to the default branch and on pull requests (instead of
+`[push, pull_request]`) avoids checking every pull request twice.
+
+Each release also carries the library as a Sysand package (`.kpar`).
 
 ## A rule
 
@@ -81,6 +93,8 @@ checker has no rules of its own: to change a rule, change the model.
 | `unusedDefinition` | Every definition is used or specialized | `appliesTo` |
 | `emptyDefinition` | No empty placeholders (no members, no specialization) | `appliesTo` |
 | `restrictedFeatures` | Usages of a definition marked with the trigger only redefine features, never add new ones | `trigger` |
+| `boundaryPortDelegation` | A port on the boundary of an element with inner parts is used by a connector inside it (usually a `bind` to the part that handles it) | `appliesTo` (the owners to check) |
+| `connectedPorts` | Every port of a part used inside an element is used by a connector there (`connect`, `interface`, `flow` or `bind`) | `appliesTo` (the owners to check) |
 | `semanticReview` | Not checked: listed in the summary as a checklist for the reviewer | |
 
 `appliesTo` takes metaclass names separated by commas (`"PortDefinition, ItemDefinition"`)
@@ -137,16 +151,20 @@ met, and every finding in the test models is expected. A new test case is a new
 python tests/run_tests.py
 ```
 
-## Running it locally
+## Running it locally, before a pull request
+
+Check a branch before you open a pull request, with a clone of this repository
+next to your model:
 
 ```sh
-pip install -r checker/requirements.txt
-python checker/check_model_rules.py path/to/model \
-    --rules library path/to/your/rules \
+pip install -r sysml-model-rules/checker/requirements.txt
+python sysml-model-rules/checker/check_model_rules.py path/to/model \
+    --rules sysml-model-rules/library path/to/your/rules \
     --exclude "*/legacy/*"
 ```
 
-Options: `--format github` writes GitHub annotations, `--summary FILE` a Markdown
+Options: `--format github` writes GitHub annotations, `--annotate-only FILE`
+limits them to the files listed in FILE, `--summary FILE` writes a Markdown
 summary, `--json FILE` all findings, `--fail-on error|warning|info|never` sets
 when the exit code is 1 (default: `error`). On first use, OpenSysML downloads its
 signed parser binary from GitHub.
@@ -158,6 +176,8 @@ signed parser binary from GitHub.
 - `unusedDefinition` counts a definition as used if it is the type or
   specialization of another element, or if its name appears anywhere else in the
   source text. It reports at most `info`.
+- The port rules look at ports declared directly in a definition. Ports a part
+  inherits through specialization are not checked yet.
 - Line numbers come from a light source index. If an element cannot be located,
   the finding points to its owner.
 
@@ -169,10 +189,8 @@ described in the [Sysand documentation](https://docs.sysand.com/).
 
 ## Contributing
 
-A new rule kind needs three things: a literal in `RuleKind`, a `check_<kind>`
-method in the checker, and a test model in `tests/cases/` with `@ExpectFinding`
-and `@ExpectNoFinding` on its elements. Add a requirement and a verification
-for it to `model/ModelRulesChecker.sysml`.
+No change without a test model: see [CONTRIBUTING.md](CONTRIBUTING.md). Changes
+go through pull requests, and CI fails when a rule has no test expectation.
 
 ## License
 

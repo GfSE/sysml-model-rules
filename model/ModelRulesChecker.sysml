@@ -81,8 +81,10 @@ package model_rules_checker {
     }
     part def CiPipeline {
         doc /* GitHub Actions: runs the checker on every push and pull request. */
+        port pushes : ~SourcePort;        // changes from modelers and rule authors
         port checkout : SourcePort;
         port annotations : ~ReportPort;
+        port pullRequest : ReportPort;    // findings shown at the changed lines
     }
     part def SysmlParser {
         doc /* OpenSysML (Apache-2.0): parses and resolves SysML v2. Not part of the checker. */
@@ -171,6 +173,10 @@ package model_rules_checker {
         interface checker.toParser to parser.sources;
         interface parser.parsed to checker.fromParser;
         interface checker.reportOut to pipeline.annotations;
+        interface modeler.changes to pipeline.pushes;
+        interface ruleAuthor.ruleFiles to pipeline.pushes;
+        interface pipeline.pullRequest to modeler.reading;
+        interface pipeline.pullRequest to reviewer.reading;
     }
 
     part context : CheckerContext;
@@ -258,6 +264,12 @@ package model_rules_checker {
         requirement restrictedFeatures : CheckerRequirement {
             doc /* The checker shall report every new feature in a usage of a definition marked with the rule's trigger. */
         }
+        requirement boundaryPortDelegation : CheckerRequirement {
+            doc /* The checker shall report every port of an appliesTo element with inner parts that no connector owned by that element uses. */
+        }
+        requirement connectedPorts : CheckerRequirement {
+            doc /* The checker shall report every port of a part used inside an appliesTo element that no connector owned by that element uses. */
+        }
         requirement waivers : CheckerRequirement {
             doc /* The checker shall switch a rule off for a waived element and everything it owns, keep the finding visible as waived, and report a waiver without a reason. */
         }
@@ -266,6 +278,9 @@ package model_rules_checker {
         }
         requirement semanticReview : CheckerRequirement {
             doc /* The checker shall list every semanticReview rule in the summary as a checklist for the reviewer. */
+        }
+        requirement annotateChangedFiles : CheckerRequirement {
+            doc /* In a pull request, the checker shall annotate only findings in the changed files, while the summary, the JSON and the exit code still cover the whole model. */
         }
     }
 
@@ -281,6 +296,9 @@ package model_rules_checker {
     satisfy requirements::waivers by context.checker;
     satisfy requirements::reporting by context.checker;
     satisfy requirements::semanticReview by context.checker;
+    satisfy requirements::annotateChangedFiles by context.checker;
+    satisfy requirements::boundaryPortDelegation by context.checker;
+    satisfy requirements::connectedPorts by context.checker;
 
     // ===============================================================
     // Verification: the test models in tests/cases
@@ -296,12 +314,26 @@ package model_rules_checker {
         attribute caseFile : String;
     }
 
+    verification def ScriptTest {
+        doc /* Runs a test script from tests/ against the checker. Passes when the script reports OK. */
+        subject checker : ModelRulesChecker;
+        attribute script : String;
+    }
+
     package verification_cases {
-        doc /* One verification per test model in tests/cases. */
+        doc /* One verification per test model in tests/cases, and one per test script. */
+        verification annotationTest : ScriptTest {
+            :>> script = "tests/test_annotations.py";
+            objective { verify requirements::annotateChangedFiles; }
+        }
 
         verification namingCases : TestModel {
             :>> caseFile = "tests/cases/naming.sysml";
             objective { verify requirements::namingConvention; }
+        }
+        verification portCases : TestModel {
+            :>> caseFile = "tests/cases/ports.sysml";
+            objective { verify requirements::boundaryPortDelegation; verify requirements::connectedPorts; }
         }
         verification documentationCases : TestModel {
             :>> caseFile = "tests/cases/documentation.sysml";
