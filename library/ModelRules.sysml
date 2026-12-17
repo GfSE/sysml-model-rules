@@ -32,6 +32,8 @@ package model_rules {
         unusedDefinition;      // every appliesTo definition must be used or specialized
         emptyDefinition;       // appliesTo definitions must not be empty placeholders
         restrictedFeatures;    // usages of a definition marked with trigger may only redefine features
+        boundaryPortDelegation; // a boundary port of an appliesTo element with inner parts must be connected inside it
+        connectedPorts;        // every port of a part used inside an appliesTo element must be connected there
         semanticReview;        // needs judgment: reported for review, not checked automatically
     }
 

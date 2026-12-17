@@ -8,7 +8,9 @@ compares the findings with the expectations, in both directions:
 
 - every ExpectFinding is met (rule, element, count, waived, message text),
 - no ExpectNoFinding is violated,
-- every finding in the test models is expected.
+- every finding in the test models is expected,
+- every rule that is checked automatically has at least one expectation,
+  so a new rule cannot be merged without a test model.
 
 Usage, from the repository root:
     python tests/run_tests.py [CASE_FILE_OR_FOLDER ...]
@@ -86,6 +88,13 @@ def main(argv=None):
             loc = hits[0].location
             problems.append((element, f"UNEXPECTED  {rule} on {element or '?'} "
                                       f"({Path(loc.path).name}:{loc.line}): {hits[0].message}"))
+
+    # Every automatically checked rule needs at least one test expectation
+    tested = {rule for _, rule in list(expected) + list(forbidden)}
+    for r in result.rules:
+        if r.kind != "semanticReview" and r.name not in tested:
+            problems.append((None, f"UNTESTED  rule {r.name} ({r.kind}) has no ExpectFinding "
+                                   f"or ExpectNoFinding in tests/cases"))
 
     # Results per test model, so each verification case in model/ has a verdict
     owners = {k: e.get("owner") for k, e in result.elements.items()}

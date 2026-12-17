@@ -1,6 +1,12 @@
 name: CI
 
-on: [push, pull_request]
+# Pushes to main and tags, and every pull request. A push to a pull request's
+# branch is covered by the pull_request run, so it is not run twice.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
 
 jobs:
   test:
@@ -23,8 +29,11 @@ jobs:
       - name: Install
         run: pip install -r checker/requirements.txt sysand
 
-      - name: Test models (expectations in the model)
+      - name: Test models (expectations in the model, every rule tested)
         run: python tests/run_tests.py
+
+      - name: Annotations limited to the changed files
+        run: python tests/test_annotations.py
 
       - name: The checker's own model passes its own rules
         run: >
