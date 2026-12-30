@@ -11,6 +11,9 @@ All notable changes. Versions follow [semantic versioning](https://semver.org/).
   nowhere inside) and `connectedPorts` (a port of a used part is connected to
   nothing). GfSE conventions: `boundaryPorts` (warning) and `connectedPorts`
   (info), both tracing to "no dangling ports" in the Definition of Done.
+- `connectedPorts` counts a port as connected wherever a connector reaches it,
+  also further up through a feature chain such as `module.unit.inPort`
+  (found running the checker on the Airbus Apollo 11 model).
 
 ## 0.1.1
 

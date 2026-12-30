@@ -54,4 +54,24 @@ package port_cases {
         connect spareReceiver.sparePort to receiver.inPort;
     }
     part assembly : Assembly;
+
+    part def Module {
+        doc /* A module whose inner part's input is connected one level up, through a feature chain. */
+        part unit : Receiver {
+            @ExpectNoFinding { rule = "connectedPorts"; }
+        }
+        part peer : Receiver {
+            @ExpectFinding { rule = "connectedPorts"; count = 1; messageContains = "peer.sparePort"; }
+        }
+        connect unit.sparePort to peer.inPort;
+    }
+    part def Vehicle {
+        doc /* Connects unit.inPort two levels down; Module itself leaves it open. */
+        part module : Module;
+        part sender : Sender;
+        interface : SignalInterface connect
+            supplierPort ::> sender.outPort to
+            consumerPort ::> module.unit.inPort;
+    }
+    part vehicle : Vehicle;
 }

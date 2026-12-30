@@ -488,12 +488,18 @@ class Checker:
 
     def check_connectedPorts(self, rule):
         ends, ports, parts = self._connector_ends(), self._owned("PortUsage"), self._owned("PartUsage")
+        # A port counts as connected wherever a connector reaches it: in the
+        # owner of the part, or further up through a chain such as
+        # module.unit.inPort. Every step part -> port in a chain counts.
+        reached = defaultdict(set)
+        for chains in ends.values():
+            for c in chains:
+                for here, nxt in zip(c, c[1:]):
+                    reached[here].add(nxt.split("::")[-1])
         for owner in self.candidates(rule):
             oid = owner.id.replace("'", "")
-            chains = ends.get(oid, [])
             for part in parts.get(oid, []):
-                pid = part.id.replace("'", "")
-                connected = {c[1].split("::")[-1] for c in chains if len(c) > 1 and c[0] == pid}
+                connected = reached.get(part.id.replace("'", ""), set())
                 for port in ports.get((part.get("type") or "").replace("'", ""), []):
                     name = port.get("declaredName")
                     if name and name not in connected:

@@ -177,7 +177,8 @@ signed parser binary from GitHub.
   specialization of another element, or if its name appears anywhere else in the
   source text. It reports at most `info`.
 - The port rules look at ports declared directly in a definition. Ports a part
-  inherits through specialization are not checked yet.
+  inherits through specialization are not checked yet, and a connection made
+  through a redefined part (for example of an individual) is not followed yet.
 - Line numbers come from a light source index. If an element cannot be located,
   the finding points to its owner.
 
